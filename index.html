@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Ticket Allocation System</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; max-width: 1200px; margin: auto; }
+    h2 { margin-bottom: 5px; }
+    select { width: 260px; height: 140px; }
+    button { padding: 8px 14px; margin-top: 10px; cursor: pointer; }
+    table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 13px; }
+    th, td { border: 1px solid #ccc; padding: 6px; }
+    th { background: #f3f3f3; }
+    .summary { margin-top: 15px; background: #f9f9f9; padding: 10px; border: 1px solid #ddd; }
+  </style>
+</head>
+<body>
+
+<h2>Zendesk Ticket Allocation — Client Tool</h2>
+
+<label>Upload Zendesk CSV:</label><br>
+<input type="file" id="csvFile" accept=".csv"><br><br>
+
+<label>Select Present Team Members:</label><br>
+<select id="members" multiple>
+  <option>Afredi</option>
+  <option>Akshaya Narayanan</option>
+  <option>D Kamesh</option>
+  <option>Gopal M</option>
+  <option>Manikandan M</option>
+  <option>Nirosha Banu</option>
+  <option>Savitha E</option>
+</select><br>
+<button onclick="selectAll()">Select All</button>
+<button onclick="clearAll()">Clear</button><br><br>
+
+<button onclick="runAllocation()">Run Allocation</button>
+<button onclick="downloadCSV()" id="downloadBtn" disabled>Download Allocation CSV</button>
+
+<div class="summary" id="summary"></div>
+<div id="result"></div>
+
+<script>
+let finalData = [];
+
+function selectAll() {
+  const sel = document.getElementById("members");
+  for (let i = 0; i < sel.options.length; i++) sel.options[i].selected = true;
+}
+function clearAll() {
+  const sel = document.getElementById("members");
+  for (let i = 0; i < sel.options.length; i++) sel.options[i].selected = false;
+}
+
+function parseCSV(text) {
+  const rows = text.split(/\r?\n/).map(r => r.split(","));
+  return rows;
+}
+
+function normalizePriority(p) {
+  if (!p) return "Normal";
+  p = p.toLowerCase();
+  if (p === "urgent") return "Urgent";
+  if (p === "high") return "High";
+  return "Normal";
+}
+
+function runAllocation() {
+  const file = document.getElementById("csvFile").files[0];
+  if (!file) return alert("Please upload a CSV file");
+
+  const reader = new FileReader();
+  reader.onload = () => processCSV(reader.result);
+  reader.readAsText(file);
+}
+
+function processCSV(text) {
+  const rows = parseCSV(text);
+  const headers = rows[0];
+  const data = rows.slice(1).map(r => Object.fromEntries(headers.map((h, i) => [h, r[i] || ""])));
+
+  const members = Array.from(document.getElementById("members").selectedOptions).map(o => o.value);
+  if (members.length === 0) return alert("Select at least one member");
+
+  const counts = Object.fromEntries(members.map(m => [m, 0]));
+
+  // Group by Address
+  const groups = {};
+  data.forEach(r => {
+    const addr = r.Address || r.Subject || "UNKNOWN_" + Math.random();
+    if (!groups[addr]) groups[addr] = [];
+    groups[addr].push(r);
+  });
+
+  // Sort groups by Priority
+  const priorityOrder = { "Urgent": 0, "High": 1, "Normal": 2 };
+  const sortedGroups = Object.entries(groups).sort((a, b) =>
+    priorityOrder[normalizePriority(a[1][0].Priority)] -
+    priorityOrder[normalizePriority(b[1][0].Priority)]
+  );
+
+  // Allocate
+  sortedGroups.forEach(([address, tickets]) => {
+    const assignee = Object.entries(counts).sort((a, b) => a[1] - b[1])[0][0];
+    tickets.forEach(t => {
+      t.AssignedTo = assignee;
+      counts[assignee]++;
+    });
+  });
+
+  finalData = data;
+  showSummary(counts);
+  showTable(data);
+  document.getElementById("downloadBtn").disabled = false;
+}
+
+function showSummary(counts) {
+  let html = "<b>Allocation Summary:</b><br>";
+  for (let k in counts) html += `${k}: ${counts[k]} tickets<br>`;
+  document.getElementById("summary").innerHTML = html;
+}
+
+function showTable(data) {
+  const headers = Object.keys(data[0]);
+  let html = "<table><tr>";
+  headers.forEach(h => html += `<th>${h}</th>`);
+  html += "</tr>";
+
+  data.forEach(r => {
+    html += "<tr>";
+    headers.forEach(h => html += `<td>${r[h]}</td>`);
+    html += "</tr>";
+  });
+
+  html += "</table>";
+  document.getElementById("result").innerHTML = html;
+}
+
+function downloadCSV() {
+  if (finalData.length === 0) return;
+
+  const headers = Object.keys(finalData[0]);
+  const rows = finalData.map(r => headers.map(h => r[h]).join(","));
+  const csv = [headers.join(","), ...rows].join("\n");
+
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "allocation_result.csv";
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+</script>
+
+</body>
+</html>
